@@ -112,7 +112,7 @@ struct HelpTooltip: View {
     }
 }
 
-private struct TooltipCaret: Shape {
+nonisolated private struct TooltipCaret: Shape {
     func path(in rect: CGRect) -> Path {
         Path { p in
             p.move(to: CGPoint(x: rect.minX, y: rect.minY))
