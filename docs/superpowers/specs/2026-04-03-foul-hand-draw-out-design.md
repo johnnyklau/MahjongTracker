@@ -1,7 +1,7 @@
 # False Win & Draw Out — Design Spec
 
 **Date:** 2026-04-03  
-**Status:** Approved
+**Status:** Approved. The rules below still apply; the data layer and code sketches were replaced by [ADR 0001](../../adr/0001-game-as-hand-log.md) (2026-12-02).
 
 ## Context
 

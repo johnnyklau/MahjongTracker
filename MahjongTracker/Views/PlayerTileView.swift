@@ -1,7 +1,8 @@
 import SwiftUI
 
 struct PlayerTileView: View {
-    let player: PlayerRecord
+    let seat: SeatAssignment
+    let points: Int
     let seatWind: Wind
     let isDealer: Bool
     var onTap: (() -> Void)? = nil
@@ -27,18 +28,18 @@ struct PlayerTileView: View {
                     }
                 }
                 HStack(spacing: 4) {
-                    if !player.emoji.isEmpty {
-                        Text(player.emoji)
+                    if !seat.emoji.isEmpty {
+                        Text(seat.emoji)
                             .font(.body)
                     }
-                    Text(player.name)
+                    Text(seat.name)
                         .font(.subheadline.weight(.medium))
                         .foregroundColor(MahjongTheme.primaryText)
                         .lineLimit(1)
                 }
-                Text("\(player.points)")
+                Text("\(points)")
                     .font(.title3.monospacedDigit().bold())
-                    .foregroundColor(player.points < 0 ? .red : MahjongTheme.primaryText)
+                    .foregroundColor(points < 0 ? .red : MahjongTheme.primaryText)
             }
             .padding(MahjongTheme.Layout.tilePadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -49,7 +50,7 @@ struct PlayerTileView: View {
                     .stroke(
                         isDealer
                             ? MahjongTheme.dealerBorderColor.opacity(MahjongTheme.Opacity.dealerGlow)
-                            : (player.colorHex.isEmpty ? Color.white.opacity(MahjongTheme.Opacity.tileBorder) : Color(hex: player.colorHex).opacity(MahjongTheme.Opacity.customBorder)),
+                            : (seat.colorHex.isEmpty ? Color.white.opacity(MahjongTheme.Opacity.tileBorder) : Color(hex: seat.colorHex).opacity(MahjongTheme.Opacity.customBorder)),
                         lineWidth: MahjongTheme.Layout.tileBorderWidth
                     )
             )

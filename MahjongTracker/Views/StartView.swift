@@ -1,19 +1,20 @@
 import SwiftUI
 import SwiftData
 
+/// One of the four player rows on the setup screen.
+private struct PlayerSlot: Identifiable {
+    let index: Int
+    var id: Int { index }
+}
+
 struct StartView: View {
     var onReturnToMenu: () -> Void
     @Environment(\.modelContext) private var context
 
-    @State private var playerNames = ["Player 1", "Player 2", "Player 3", "Player 4"]
-    @State private var playerEmojis = ["", "", "", ""]
-    @State private var playerColors = ["", "", "", ""]
-    @State private var selectedProfileIDs: [UUID?] = [nil, nil, nil, nil]
-    @State private var profilePickerSlot: Int? = nil
-    @State private var startingPoints = 10000
-    @State private var multiplier = 1
-    @State private var minFan = 3
-    @State private var foulPenalty = 384
+    /// The four players in setup order. A player with no profile is a guest.
+    @State private var players: [SeatAssignment] = (0..<4).map(Self.guest)
+    @State private var profilePickerSlot: PlayerSlot? = nil
+    @State private var rules = Rules()
     @State private var showSettings = false
 
     var body: some View {
@@ -47,23 +48,23 @@ struct StartView: View {
                 // ── Player slots ─────────────────────────────────────
                 VStack(spacing: MahjongTheme.Layout.gridSpacing) {
                     ForEach(0..<4, id: \.self) { i in
-                        Button { profilePickerSlot = i } label: {
+                        Button { profilePickerSlot = PlayerSlot(index: i) } label: {
                             HStack(spacing: 8) {
                                 Text("P\(i + 1)")
                                     .foregroundColor(MahjongTheme.secondaryText)
                                     .frame(width: MahjongTheme.Layout.playerLabelWidth, alignment: .leading)
-                                if !playerColors[i].isEmpty {
+                                if !players[i].colorHex.isEmpty {
                                     Circle()
-                                        .fill(Color(hex: playerColors[i]))
+                                        .fill(Color(hex: players[i].colorHex))
                                         .frame(width: MahjongTheme.Layout.colorDot, height: MahjongTheme.Layout.colorDot)
                                 }
-                                if !playerEmojis[i].isEmpty {
-                                    Text(playerEmojis[i])
+                                if !players[i].emoji.isEmpty {
+                                    Text(players[i].emoji)
                                 }
-                                Text(playerNames[i])
+                                Text(players[i].name)
                                     .font(.system(size: 24))
-                                    .foregroundColor(selectedProfileIDs[i] == nil ? MahjongTheme.secondaryText : MahjongTheme.primaryText)
-                                    .fontWeight(selectedProfileIDs[i] == nil ? .regular : .semibold)
+                                    .foregroundColor(players[i].profileID == nil ? MahjongTheme.secondaryText : MahjongTheme.primaryText)
+                                    .fontWeight(players[i].profileID == nil ? .regular : .semibold)
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .font(.caption)
@@ -76,10 +77,10 @@ struct StartView: View {
                             .overlay(
                                 RoundedRectangle(cornerRadius: MahjongTheme.Radius.tile)
                                     .stroke(
-                                        selectedProfileIDs[i] != nil
-                                            ? Color(hex: playerColors[i]).opacity(MahjongTheme.Opacity.customBorder)
+                                        players[i].profileID != nil
+                                            ? Color(hex: players[i].colorHex).opacity(MahjongTheme.Opacity.customBorder)
                                             : Color.white.opacity(MahjongTheme.Opacity.tileBorder),
-                                        lineWidth: selectedProfileIDs[i] != nil
+                                        lineWidth: players[i].profileID != nil
                                             ? MahjongTheme.Layout.profileBorderWidth
                                             : MahjongTheme.Layout.tileBorderWidth
                                     )
@@ -105,116 +106,83 @@ struct StartView: View {
             }
         }
         .sheet(isPresented: $showSettings) {
-            SettingsSheetView(
-                startingPoints: $startingPoints,
-                multiplier: $multiplier,
-                minFan: $minFan,
-                foulPenalty: $foulPenalty
-            )
+            SettingsSheetView(rules: $rules)
         }
-        .sheet(item: $profilePickerSlot) { slot in
-            let usedIDs = Set(selectedProfileIDs.enumerated()
-                .filter { $0.offset != slot }
-                .compactMap { $0.element })
+        .sheet(item: $profilePickerSlot) { picked in
+            let slot = picked.index
+            let usedIDs = Set(players.indices.filter { $0 != slot }.compactMap { players[$0].profileID })
             ProfilePickerSheet(
                 slotLabel: "Player \(slot + 1)",
                 usedProfileIDs: usedIDs,
                 onSelect: { profile in
-                    playerNames[slot] = profile.name
-                    playerEmojis[slot] = profile.emoji
-                    playerColors[slot] = profile.colorHex
-                    selectedProfileIDs[slot] = profile.id
+                    players[slot] = SeatAssignment(
+                        profileID: profile.id,
+                        name: profile.name,
+                        emoji: profile.emoji,
+                        colorHex: profile.colorHex
+                    )
                 },
-                onClear: {
-                    playerNames[slot] = "Player \(slot + 1)"
-                    playerEmojis[slot] = ""
-                    playerColors[slot] = ""
-                    selectedProfileIDs[slot] = nil
-                }
+                onClear: { players[slot] = Self.guest(slot) }
             )
         }
     }
 
-    private static let defaultPalette = ["#E74C3C", "#3498DB", "#2ECC71", "#F39C12"]
+    nonisolated private static func guest(_ slot: Int) -> SeatAssignment {
+        SeatAssignment(name: "Player \(slot + 1)")
+    }
 
     private func startGame() {
-        let usedColors = Set(
-            selectedProfileIDs.enumerated()
-                .filter { $0.element != nil }
-                .map { playerColors[$0.offset].lowercased() }
-        )
-        var available = Self.defaultPalette.filter { !usedColors.contains($0.lowercased()) }
-
-        var resolvedColors = playerColors
-        for i in 0..<4 where selectedProfileIDs[i] == nil {
-            resolvedColors[i] = available.isEmpty
-                ? Self.defaultPalette[i % Self.defaultPalette.count]
-                : available.removeFirst()
-        }
-
-        let session = GameSession(
-            playerNames: playerNames,
-            playerEmojis: playerEmojis,
-            playerColors: resolvedColors,
-            profileIDs: selectedProfileIDs,
-            startingPoints: startingPoints,
-            multiplier: multiplier,
-            minFan: minFan,
-            foulPenalty: foulPenalty
-        )
-        context.insert(session)
+        let seated = SeatAssignment.coloringGuests(players)
+        context.insert(Game(record: .seating(seated, rules: rules)))
     }
 }
 
 private struct SettingsSheetView: View {
-    @Binding var startingPoints: Int
-    @Binding var multiplier: Int
-    @Binding var minFan: Int
-    @Binding var foulPenalty: Int
+    @Binding var rules: Rules
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Stepper(value: $startingPoints, in: 1000...100000, step: 1000) {
+                    Stepper(value: $rules.startingPoints, in: 1000...100000, step: 1000) {
                         HStack {
                             Text("Starting Points")
                                 .foregroundColor(MahjongTheme.primaryText)
                             Spacer()
-                            Text("\(startingPoints)")
+                            Text("\(rules.startingPoints)")
                                 .foregroundColor(MahjongTheme.secondaryText)
                         }
                     }
-                    Stepper(value: $multiplier, in: 1...1000) {
+                    Stepper(value: $rules.multiplier, in: 1...1000) {
                         HStack {
                             Text("Multiplier")
                                 .foregroundColor(MahjongTheme.primaryText)
                             Spacer()
-                            Text("\(multiplier)×")
+                            Text("\(rules.multiplier)×")
                                 .foregroundColor(MahjongTheme.secondaryText)
                         }
                     }
-                    Stepper(value: $minFan, in: 0...5) {
+                    Stepper(value: $rules.minFan, in: 0...5) {
                         HStack {
                             Text("Minimum Fan")
                                 .foregroundColor(MahjongTheme.primaryText)
                             Spacer()
-                            Text(minFan == 0 ? "None" : "\(minFan)")
+                            Text(rules.minFan == 0 ? "None" : "\(rules.minFan)")
                                 .foregroundColor(MahjongTheme.secondaryText)
                         }
                     }
-                    Stepper(value: $foulPenalty, in: 100...10000, step: 100) {
+                    Stepper(value: $rules.falseWinPenalty, in: 100...10000, step: 100) {
                         HStack {
                             Text("False Win Penalty")
                                 .foregroundColor(MahjongTheme.primaryText)
                             Spacer()
-                            Text("\(foulPenalty) pts")
+                            Text("\(rules.falseWinPenalty) pts")
                                 .foregroundColor(MahjongTheme.secondaryText)
                         }
                     }
                 } footer: {
-                    Text("Multiplier scales all payments. At \(multiplier)×, a 3-fan tsumo pays \(ScoringEngine.points(for: 3) * multiplier) per player. False win penalty is flat — not scaled by multiplier.")
+                    Text("Multiplier scales all payments. At \(rules.multiplier)×, a 3-fan tsumo pays \(ScoringEngine.points(for: 3) * rules.multiplier) per player. False win penalty is flat — not scaled by multiplier.")
                         .foregroundColor(MahjongTheme.secondaryText)
                 }
                 .listRowBackground(MahjongTheme.tileBackground)
