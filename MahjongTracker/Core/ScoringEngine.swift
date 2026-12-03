@@ -31,6 +31,29 @@ nonisolated enum ScoringEngine {
         return fanPointsTable[fan]
     }
 
+    /// What `hand` pays each seat, given the honba count it was played at.
+    /// Each honba adds 100 to every payment.
+    static func deltas(for hand: Hand, honba: Int, rules: Rules) -> PerSeat<Int> {
+        let bonus = honba * 100
+        switch hand {
+        case .selfDraw(let winner, let fan):
+            // Each of the three others pays the base.
+            let each = points(for: fan) * rules.multiplier + bonus
+            return PerSeat { $0 == winner ? each * 3 : -each }
+        case .discard(let winner, let discarder, let fan):
+            // 全銃: the discarder alone pays double the base.
+            let amount = points(for: fan) * rules.multiplier * 2 + bonus
+            return PerSeat { $0 == winner ? amount : $0 == discarder ? -amount : 0 }
+        case .falseWin(let offender):
+            let penalty = rules.falseWinPenalty
+            return PerSeat { $0 == offender ? -penalty * 3 : penalty }
+        case .drawOut:
+            return PerSeat(repeating: 0)
+        case .adjustment(let seat, let amount, _):
+            return PerSeat { $0 == seat ? amount : 0 }
+        }
+    }
+
     // Tsumo: all 3 losers each pay (points(fan) × multiplier + honba × 100) to winner.
     // Honba rule: each honba adds 100 pts per payer (300 total extra for winner).
     static func tsumoDeltas(fan: Int, multiplier: Int, winnerSeatIndex: Int, honba: Int) -> [Int] {
