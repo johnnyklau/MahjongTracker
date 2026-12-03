@@ -62,33 +62,6 @@ enum ScoringEngine {
         return deltas
     }
 
-    static func previewLines(
-        fan: Int,
-        multiplier: Int,
-        winType: WinType,
-        winnerSeatIndex: Int,
-        discarderSeatIndex: Int?,
-        players: [PlayerRecord],
-        honba: Int
-    ) -> [(name: String, delta: Int)] {
-        let deltas: [Int]
-        switch winType {
-        case .tsumo:
-            deltas = tsumoDeltas(fan: fan, multiplier: multiplier,
-                                 winnerSeatIndex: winnerSeatIndex, honba: honba)
-        case .dealIn:
-            guard let di = discarderSeatIndex else { return [] }
-            deltas = dealInDeltas(fan: fan, multiplier: multiplier,
-                                  winnerSeatIndex: winnerSeatIndex,
-                                  discarderSeatIndex: di, honba: honba)
-        case .manual, .foulHand, .drawOut:
-            return []
-        }
-        return players
-            .sorted { $0.seatIndex < $1.seatIndex }
-            .map { p in (name: p.name, delta: deltas[p.seatIndex]) }
-    }
-
     static func summaryString(
         winnerName: String,
         winType: WinType,

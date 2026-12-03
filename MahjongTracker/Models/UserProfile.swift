@@ -1,8 +1,5 @@
 import Foundation
 import SwiftData
-import OSLog
-
-private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MahjongTracker", category: "UserProfile")
 
 @Model
 final class UserProfile {
