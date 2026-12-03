@@ -127,22 +127,12 @@ struct StartView: View {
         }
     }
 
-    private static let defaultPalette = ["#E74C3C", "#3498DB", "#2ECC71", "#F39C12"]
-
     nonisolated private static func guest(_ slot: Int) -> SeatAssignment {
         SeatAssignment(name: "Player \(slot + 1)")
     }
 
     private func startGame() {
-        // Guests get the palette colors that no profile player is already using.
-        let usedColors = Set(players.filter { $0.profileID != nil }.map { $0.colorHex.lowercased() })
-        var available = Self.defaultPalette.filter { !usedColors.contains($0.lowercased()) }
-        var seated = players
-        for i in seated.indices where seated[i].profileID == nil {
-            seated[i].colorHex = available.isEmpty
-                ? Self.defaultPalette[i % Self.defaultPalette.count]
-                : available.removeFirst()
-        }
+        let seated = SeatAssignment.coloringGuests(players)
         context.insert(Game(record: .seating(seated, rules: rules)))
     }
 }

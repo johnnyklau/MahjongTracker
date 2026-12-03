@@ -46,10 +46,7 @@ private struct ProfileResultsSheet: View {
 
     private var results: [Result] {
         finishedGames.compactMap { game in
-            guard let record = game.record,
-                  let seat = record.seat(ofProfile: profile.id),
-                  let standing = record.replay().standings.first(where: { $0.seat == seat })
-            else { return nil }
+            guard let standing = game.record?.result(forProfile: profile.id) else { return nil }
             return Result(id: game.id, date: game.endedAt ?? game.createdAt, points: standing.points, place: standing.place)
         }
     }

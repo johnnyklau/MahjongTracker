@@ -9,6 +9,24 @@ nonisolated struct SeatAssignment: Codable, Equatable, Sendable {
     var colorHex = ""
 }
 
+nonisolated extension SeatAssignment {
+    /// Colors given to guests (players without a profile).
+    static let guestPalette = ["#E74C3C", "#3498DB", "#2ECC71", "#F39C12"]
+
+    /// Gives each guest the next palette color that no profile player is using.
+    /// Profile players keep their own color.
+    static func coloringGuests(_ players: [SeatAssignment]) -> [SeatAssignment] {
+        let taken = Set(players.filter { $0.profileID != nil }.map { $0.colorHex.lowercased() })
+        let free = guestPalette.filter { !taken.contains($0.lowercased()) }
+        let guests = players.indices.filter { players[$0].profileID == nil }
+        var colored = players
+        for (index, color) in zip(guests, free) {
+            colored[index].colorHex = color
+        }
+        return colored
+    }
+}
+
 /// Everything needed to reconstruct a game: the rules, who sat where, who
 /// dealt first, and the hands played. All other game state comes from `replay()`.
 nonisolated struct GameRecord: Codable, Equatable, Sendable {
@@ -47,6 +65,12 @@ nonisolated struct GameRecord: Codable, Equatable, Sendable {
 
     func seat(ofProfile id: UUID) -> Seat? {
         Seat.allCases.first { seats[$0].profileID == id }
+    }
+
+    /// Where the profile's player finished, or nil if they didn't play in this game.
+    func result(forProfile id: UUID) -> Standing? {
+        guard let seat = seat(ofProfile: id) else { return nil }
+        return replay().standings.first { $0.seat == seat }
     }
 
     func replay() -> GameReplay {

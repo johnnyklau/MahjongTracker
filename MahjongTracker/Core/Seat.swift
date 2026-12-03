@@ -31,8 +31,7 @@ nonisolated struct PerSeat<Value> {
     }
 
     subscript(seat: Seat) -> Value {
-        get { storage[seat.rawValue] }
-        set { storage[seat.rawValue] = newValue }
+        storage[seat.rawValue]
     }
 
     /// The values in seat order.
