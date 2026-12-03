@@ -1,6 +1,6 @@
 # MahjongTracker
 
-[![CI](https://github.com/FeeshSushi/MahjongTracker/actions/workflows/ci.yml/badge.svg)](https://github.com/FeeshSushi/MahjongTracker/actions/workflows/ci.yml)
+[![CI](https://github.com/johnnyklau/MahjongTracker/actions/workflows/ci.yml/badge.svg)](https://github.com/johnnyklau/MahjongTracker/actions/workflows/ci.yml)
 
 A native iOS scorekeeper for Hong Kong Style Mahjong. Handles all fan-based payment calculations automatically so players can focus on the game.
 
