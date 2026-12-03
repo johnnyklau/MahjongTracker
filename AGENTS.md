@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## Build and test
+
+- `swift test` runs the game-logic tests in `Tests/MahjongCoreTests` (pure code in `MahjongTracker/Core`).
+- `xcodebuild -project MahjongTracker.xcodeproj -scheme MahjongTracker -destination 'generic/platform=iOS Simulator' build` builds the app.
+- Code in `MahjongTracker/Core` must import only Foundation and mark its types and extensions `nonisolated`. The app target defaults to `@MainActor`, and the package does not.
+
 ## Agent skills
 
 ### Issue tracker
