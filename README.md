@@ -1,5 +1,7 @@
 # MahjongTracker
 
+[![CI](https://github.com/FeeshSushi/MahjongTracker/actions/workflows/ci.yml/badge.svg)](https://github.com/FeeshSushi/MahjongTracker/actions/workflows/ci.yml)
+
 A native iOS scorekeeper for Hong Kong Style Mahjong. Handles all fan-based payment calculations automatically so players can focus on the game.
 
 **Platform:** iOS 26.1+ · **Stack:** SwiftUI + SwiftData · **Storage:** Local only, no network
@@ -93,6 +95,8 @@ Package.swift                     # SwiftPM package over Core/ so the tests run 
 ---
 
 ## Building and testing
+
+CI runs both of these on every pull request and push to `main` (`.github/workflows/ci.yml`).
 
 ```sh
 swift test                                    # game logic (Core/), runs on macOS in seconds
