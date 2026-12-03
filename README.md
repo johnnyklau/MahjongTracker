@@ -103,3 +103,9 @@ swift test                                    # game logic (Core/), runs on macO
 xcodebuild -project MahjongTracker.xcodeproj -scheme MahjongTracker \
   -destination 'generic/platform=iOS Simulator' build
 ```
+
+---
+
+## License
+
+MIT. See [LICENSE](LICENSE).
