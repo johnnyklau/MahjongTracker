@@ -24,9 +24,4 @@ import Testing
             "Cat: +5 (Typo)",
         ])
     }
-
-    @Test func matchesOldSummaryString() {
-        let old = ScoringEngine.summaryString(winnerName: "Cat", winType: .dealIn, fan: 13, discarderName: "Ben", winnerDelta: 868, honba: 1)
-        #expect(summaries([.selfDraw(winner: .bottom, fan: 3), .discard(winner: .top, discarder: .right, fan: 13)])[1] == old)
-    }
 }

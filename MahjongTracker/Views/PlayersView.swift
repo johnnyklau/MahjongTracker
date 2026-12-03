@@ -2,43 +2,14 @@ import SwiftData
 import SwiftUI
 
 struct PlayersView: View {
-    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \UserProfile.createdAt) private var profiles: [UserProfile]
-
     @State private var selectedProfile: UserProfile? = nil
-    @State private var showingAddForm = false
-    @State private var editingProfile: UserProfile? = nil
-
-    private let columns = [
-        GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()),
-    ]
 
     var body: some View {
         NavigationStack {
             ZStack {
                 MahjongTheme.panelDark.ignoresSafeArea()
-                ScrollView {
-                    LazyVGrid(
-                        columns: columns,
-                        spacing: MahjongTheme.Layout.gridSpacing
-                    ) {
-                        ForEach(profiles) { profile in
-                            ProfileCard(profile: profile, isUsed: false)
-                                .onTapGesture {
-                                    selectedProfile = profile
-                                }
-                                .contextMenu {
-                                    Button("Edit") { editingProfile = profile }
-                                    Button("Delete", role: .destructive) {
-                                        context.delete(profile)
-                                    }
-                                }
-                        }
-                        AddProfileCard { showingAddForm = true }
-                    }
-                    .padding()
-                }
+                ProfileGrid { selectedProfile = $0 }
             }
             .navigationTitle("Players")
             .navigationBarTitleDisplayMode(.inline)
@@ -53,79 +24,66 @@ struct PlayersView: View {
             .sheet(item: $selectedProfile) { profile in
                 ProfileResultsSheet(profile: profile)
             }
-            .sheet(isPresented: $showingAddForm) {
-                AddProfileView { emoji, name, colorHex in
-                    context.insert(
-                        UserProfile(
-                            name: name,
-                            emoji: emoji,
-                            colorHex: colorHex
-                        )
-                    )
-                }
-            }
-            .sheet(item: $editingProfile) { profile in
-                EditProfileView(profile: profile)
-            }
         }
     }
 }
 
 // MARK: - Profile Results Sheet
 
+/// A profile's finished games, newest first, worked out from the games themselves.
 private struct ProfileResultsSheet: View {
     let profile: UserProfile
     @Environment(\.dismiss) private var dismiss
+    @Query(filter: #Predicate<Game> { $0.endedAt != nil }, sort: \Game.endedAt, order: .reverse)
+    private var finishedGames: [Game]
 
-    private var sortedResults: [GameResultRecord] {
-        profile.gameResults.sorted { $0.datePlayed > $1.datePlayed }
+    private struct Result: Identifiable {
+        let id: UUID
+        let date: Date
+        let points: Int
+        let place: Int
+    }
+
+    private var results: [Result] {
+        finishedGames.compactMap { game in
+            guard let record = game.record,
+                  let seat = record.seat(ofProfile: profile.id),
+                  let standing = record.replay().standings.first(where: { $0.seat == seat })
+            else { return nil }
+            return Result(id: game.id, date: game.endedAt ?? game.createdAt, points: standing.points, place: standing.place)
+        }
     }
 
     private let placeLabels = ["🥇", "🥈", "🥉", "4️⃣"]
-    private let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        return f
-    }()
 
     var body: some View {
+        let results = self.results
         NavigationStack {
             Group {
-                if sortedResults.isEmpty {
+                if results.isEmpty {
                     ContentUnavailableView(
                         "No Games Played",
                         systemImage: "gamecontroller",
-                        description: Text(
-                            "Results will appear here after \(profile.name) plays a game."
-                        )
+                        description: Text("Results will appear here after \(profile.name) plays a game.")
                     )
                 } else {
-                    List(sortedResults) { result in
+                    List(results) { result in
                         HStack(spacing: 12) {
-                            Text(placeLabels[min(result.placement - 1, 3)])
+                            Text(placeLabels[result.place - 1])
                                 .font(.title3)
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(result.finalPoints) pts")
-                                    .font(
-                                        .body.monospacedDigit().weight(
-                                            .semibold
-                                        )
-                                    )
+                                Text("\(result.points) pts")
+                                    .font(.body.monospacedDigit().weight(.semibold))
                                     .foregroundColor(MahjongTheme.primaryText)
-                                Text(
-                                    dateFormatter.string(
-                                        from: result.datePlayed
-                                    )
-                                )
-                                .font(.caption)
-                                .foregroundColor(MahjongTheme.secondaryText)
+                                Text(result.date, style: .date)
+                                    .font(.caption)
+                                    .foregroundColor(MahjongTheme.secondaryText)
                             }
 
                             Spacer()
 
-                            Text(placeName(result.placement))
+                            Text(placeName(result.place))
                                 .font(.caption.bold())
                                 .foregroundColor(MahjongTheme.secondaryText)
                         }
@@ -138,9 +96,7 @@ private struct ProfileResultsSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(MahjongTheme.feltDark)
-            .navigationTitle(
-                "\(profile.emoji.isEmpty ? "" : profile.emoji + " ")\(profile.name)"
-            )
+            .navigationTitle("\(profile.emoji.isEmpty ? "" : profile.emoji + " ")\(profile.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(MahjongTheme.feltDark, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
@@ -153,12 +109,12 @@ private struct ProfileResultsSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func placeName(_ placement: Int) -> String {
-        switch placement {
-        case 1: return String(localized: "1st")
-        case 2: return String(localized: "2nd")
-        case 3: return String(localized: "3rd")
-        default: return String(localized: "4th")
+    private func placeName(_ place: Int) -> String {
+        switch place {
+        case 1: String(localized: "1st")
+        case 2: String(localized: "2nd")
+        case 3: String(localized: "3rd")
+        default: String(localized: "4th")
         }
     }
 }

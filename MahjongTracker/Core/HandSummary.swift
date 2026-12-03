@@ -1,6 +1,6 @@
 import Foundation
 
-extension ReplayedHand {
+nonisolated extension ReplayedHand {
     /// One-line description for the history list, such as "Amy wins 5 fan off Ben (+48)".
     func summary(names: PerSeat<String>) -> String {
         let honbaSuffix = round.honba > 0 ? " +\(round.honba)本" : ""
@@ -23,7 +23,7 @@ extension ReplayedHand {
     }
 }
 
-extension Int {
+nonisolated extension Int {
     /// The number with a + in front when positive, such as +48 or -16.
-    nonisolated var signed: String { self > 0 ? "+\(self)" : "\(self)" }
+    var signed: String { self > 0 ? "+\(self)" : "\(self)" }
 }

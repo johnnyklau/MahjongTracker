@@ -9,17 +9,30 @@ import Testing
         #expect(ScoringEngine.points(for: -1) == 1)
     }
 
-    @Test func tsumoEachLoserPaysBasePlusHonba() {
-        let d = ScoringEngine.tsumoDeltas(fan: 3, multiplier: 2, winnerSeatIndex: 1, honba: 2)
-        #expect(d == [-216, 648, -216, -216])
+    func deltas(_ hand: Hand, honba: Int = 0, _ configure: (inout Rules) -> Void = { _ in }) -> [Int] {
+        var rules = Rules()
+        configure(&rules)
+        return ScoringEngine.deltas(for: hand, honba: honba, rules: rules).values
     }
 
-    @Test func dealInDiscarderPaysDoubleBasePlusHonba() {
-        let d = ScoringEngine.dealInDeltas(fan: 3, multiplier: 1, winnerSeatIndex: 0, discarderSeatIndex: 2, honba: 1)
-        #expect(d == [116, 0, -116, 0])
+    @Test func selfDrawEachLoserPaysBasePlusHonba() {
+        #expect(deltas(.selfDraw(winner: .right, fan: 3), honba: 2) { $0.multiplier = 2 } == [-216, 648, -216, -216])
     }
 
-    @Test func falseWinPaysFlatPenaltyToEachOther() {
-        #expect(ScoringEngine.foulHandDeltas(penalty: 384, offenderSeatIndex: 3) == [384, 384, 384, -1152])
+    @Test func discardDiscarderPaysDoubleBasePlusHonba() {
+        #expect(deltas(.discard(winner: .bottom, discarder: .top, fan: 3), honba: 1) == [116, 0, -116, 0])
+    }
+
+    @Test func limitHandPaysTheLimit() {
+        #expect(deltas(.discard(winner: .bottom, discarder: .top, fan: 13)) == [768, 0, -768, 0])
+    }
+
+    @Test func falseWinPaysFlatPenaltyIgnoringMultiplierAndHonba() {
+        #expect(deltas(.falseWin(offender: .left), honba: 3) { $0.multiplier = 10 } == [384, 384, 384, -1152])
+    }
+
+    @Test func drawOutAndAdjustment() {
+        #expect(deltas(.drawOut, honba: 2) == [0, 0, 0, 0])
+        #expect(deltas(.adjustment(seat: .top, amount: -40, note: "")) == [0, 0, -40, 0])
     }
 }

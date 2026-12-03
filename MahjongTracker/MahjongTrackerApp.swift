@@ -8,13 +8,7 @@ struct MahjongTrackerApp: App {
     @State private var showStorageAlert = false
 
     init() {
-        let schema = Schema([
-            GameSession.self,
-            UserProfile.self,
-            PlayerRecord.self,
-            ScoreRecord.self,
-            GameResultRecord.self
-        ])
+        let schema = Schema([Game.self, UserProfile.self])
         var unavailable = false
         do {
             sharedModelContainer = try ModelContainer(
@@ -34,7 +28,6 @@ struct MahjongTrackerApp: App {
             }
         }
         storageUnavailable = unavailable
-        performWipeIfNeeded(container: sharedModelContainer)
     }
 
     var body: some Scene {
@@ -50,17 +43,6 @@ struct MahjongTrackerApp: App {
                 }
         }
         .modelContainer(sharedModelContainer)
-    }
-
-    private func performWipeIfNeeded(container: ModelContainer) {
-        let stored = UserDefaults.standard.integer(forKey: AppStorageKeys.schemaVersion)
-        guard stored < currentSchemaVersion else { return }
-        let ctx = container.mainContext
-        // Cascade delete rules propagate to children; delete parents only.
-        try? ctx.delete(model: GameSession.self)
-        try? ctx.delete(model: UserProfile.self)
-        try? ctx.save()
-        UserDefaults.standard.set(currentSchemaVersion, forKey: AppStorageKeys.schemaVersion)
     }
 }
 

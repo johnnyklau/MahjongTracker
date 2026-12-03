@@ -1,26 +1,29 @@
 import SwiftUI
 
 struct HistoryView: View {
-    @Bindable var session: GameSession
+    let record: GameRecord
+    var onDelete: (RecordedHand.ID) -> Void
     @Environment(\.dismiss) private var dismiss
-
-    var sortedHistory: [ScoreRecord] {
-        session.history.sorted { $0.timestamp > $1.timestamp }
-    }
+    @State private var pendingDeletion: ReplayedHand? = nil
 
     var body: some View {
+        let entries = record.replay().entries.reversed()
+        let names = record.seats.map(\.name)
         NavigationStack {
             Group {
-                if session.history.isEmpty {
+                if entries.isEmpty {
                     ContentUnavailableView(
                         "No History Yet",
                         systemImage: "clock",
                         description: Text("Scored hands will appear here.")
                     )
                 } else {
-                    List(sortedHistory) { entry in
-                        HistoryRowView(entry: entry, players: session.players)
+                    List(entries) { entry in
+                        HistoryRowView(entry: entry, seats: record.seats)
                             .listRowBackground(MahjongTheme.tileBackground)
+                            .swipeActions {
+                                Button("Delete", role: .destructive) { pendingDeletion = entry }
+                            }
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
@@ -37,6 +40,16 @@ struct HistoryView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .alert(
+                "Delete Hand?",
+                isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }),
+                presenting: pendingDeletion
+            ) { entry in
+                Button("Delete", role: .destructive) { onDelete(entry.id) }
+                Button("Cancel", role: .cancel) {}
+            } message: { entry in
+                Text("“\(entry.summary(names: names))” will be removed. Every later hand is rescored as if it never happened.")
             }
         }
     }

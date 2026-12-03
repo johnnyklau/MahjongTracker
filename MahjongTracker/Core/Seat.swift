@@ -43,10 +43,10 @@ nonisolated struct PerSeat<Value> {
     }
 }
 
-extension PerSeat: Equatable where Value: Equatable {}
-extension PerSeat: Sendable where Value: Sendable {}
+nonisolated extension PerSeat: Equatable where Value: Equatable {}
+nonisolated extension PerSeat: Sendable where Value: Sendable {}
 
-extension PerSeat: Codable where Value: Codable {
+nonisolated extension PerSeat: Codable where Value: Codable {
     init(from decoder: Decoder) throws {
         let values = try decoder.singleValueContainer().decode([Value].self)
         guard values.count == 4 else {
@@ -64,7 +64,7 @@ extension PerSeat: Codable where Value: Codable {
     }
 }
 
-extension PerSeat where Value: AdditiveArithmetic {
+nonisolated extension PerSeat where Value: AdditiveArithmetic {
     static func + (a: PerSeat, b: PerSeat) -> PerSeat {
         PerSeat { a[$0] + b[$0] }
     }

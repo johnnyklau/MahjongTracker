@@ -153,7 +153,7 @@ nonisolated struct GameReplay: Sendable {
 
 // MARK: - Storage format
 
-extension GameRecord {
+nonisolated extension GameRecord {
     /// Saved games are stored as this JSON. `GameRecordFormatTests` pins a sample
     /// of it: a change that breaks decoding of existing saves fails that test.
     init(jsonData: Data) throws {

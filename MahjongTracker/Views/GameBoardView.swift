@@ -2,26 +2,32 @@ import SwiftUI
 import SwiftData
 import OSLog
 
-// Allows using Int as the item type for .sheet(item:)
-extension Int: @retroactive Identifiable {
-    public var id: Int { self }
-}
-
-private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MahjongTracker", category: "GameSession")
+private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "MahjongTracker", category: "GameBoard")
 
 struct GameBoardView: View {
-    @Bindable var session: GameSession
+    let game: Game
+    let record: GameRecord
     @Environment(\.modelContext) private var context
 
-    @State private var scoringForPlayer: Int? = nil  // seatIndex
-    @State private var showManualAdjust = false
-    @State private var showHistory = false
-    @State private var showHandRef = false
-    @State private var showEndGameAlert = false
-    @State private var showGameOverCard = false
-    @State private var gameOverIsAuto = false
-    @State private var showFoulHand = false
-    @State private var showDrawOutAlert = false
+    private enum ActiveSheet: Identifiable {
+        case scoring(winner: Seat), adjust, falseWin, history, handReference
+        var id: String {
+            switch self {
+            case .scoring(let winner): "scoring-\(winner.rawValue)"
+            case .adjust: "adjust"
+            case .falseWin: "falseWin"
+            case .history: "history"
+            case .handReference: "handReference"
+            }
+        }
+    }
+
+    private enum Confirmation { case drawOut, endGame, undo }
+
+    @State private var activeSheet: ActiveSheet? = nil
+    @State private var confirmation: Confirmation? = nil
+    /// The player chose End Game. An automatic end comes from the replay instead.
+    @State private var endRequested = false
 
     // Help tip
     @State private var showHelpTip = false
@@ -31,8 +37,9 @@ struct GameBoardView: View {
     // Intro animation
     private enum IntroPhase { case shuffling, dealerSpin, playing }
     @State private var introPhase: IntroPhase = .playing
-    @State private var displayOrder: [Int] = [0, 1, 2, 3]  // visual slot → seatIndex
-    @State private var highlightedSlot: Int? = nil
+    /// Which seat's tile is drawn in each board slot. Only differs from the seat itself during the intro shuffle.
+    @State private var displayOrder: [Seat] = Seat.allCases
+    @State private var highlightedSlot: Seat? = nil
 
     // Splash text overlay
     @State private var splashText: String? = nil
@@ -41,87 +48,84 @@ struct GameBoardView: View {
     private let sideWidth: CGFloat = MahjongTheme.Layout.sideWidth
     private let edgeHeight: CGFloat = MahjongTheme.Layout.edgeHeight
 
-    var dealerRotation: Double {
-        -Double(session.dealerSeatIndex) * 90.0
-    }
-
     var body: some View {
+        let replay = record.replay()
+        let showGameOver = introPhase == .playing && (replay.isOver || endRequested)
+
         GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            let centerW = w - 2 * sideWidth
-            let centerH = h - 2 * edgeHeight
-            let boxSize = min(centerW, centerH)
+            let size = geo.size
+            let centerH = size.height - 2 * edgeHeight
+            let boxSize = min(size.width - 2 * sideWidth, centerH)
 
             ZStack {
                 MahjongTheme.feltDark
                     .ignoresSafeArea()
 
-                // Top: slot 2
-                tile(for: displayOrder[2])
-                    .frame(width: w, height: edgeHeight - 10)
-                    .rotationEffect(.degrees(180))
-                    .position(x: w / 2, y: edgeHeight / 2)
+                ForEach(Seat.allCases) { slot in
+                    let seat = displayOrder[slot.rawValue]
+                    placed(at: slot, in: size) {
+                        PlayerTileView(
+                            seat: record.seats[seat],
+                            points: replay.points[seat],
+                            seatWind: seat.wind(dealer: replay.round.dealer),
+                            isDealer: introPhase == .playing && replay.round.dealer == seat,
+                            onTap: { if introPhase == .playing { activeSheet = .scoring(winner: seat) } }
+                        )
+                    }
+                }
 
-                // Bottom: slot 0
-                tile(for: displayOrder[0])
-                    .frame(width: w, height: edgeHeight - 10)
-                    .position(x: w / 2, y: h - edgeHeight / 2)
-
-                // Left: slot 3
-                tile(for: displayOrder[3])
-                    .frame(width: centerH, height: sideWidth - 5)
-                    .rotationEffect(.degrees(90))
-                    .frame(width: sideWidth, height: centerH)
-                    .position(x: sideWidth / 2, y: h / 2)
-
-                // Right: slot 1
-                tile(for: displayOrder[1])
-                    .frame(width: centerH, height: sideWidth - 5)
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: sideWidth, height: centerH)
-                    .position(x: w - sideWidth / 2, y: h / 2)
-
-                // Dealer highlight overlays (dealer spin phase)
-                dealerHighlight(slot: 0, w: w, h: h, centerH: centerH)
-                dealerHighlight(slot: 1, w: w, h: h, centerH: centerH)
-                dealerHighlight(slot: 2, w: w, h: h, centerH: centerH)
-                dealerHighlight(slot: 3, w: w, h: h, centerH: centerH)
+                if let slot = highlightedSlot {
+                    placed(at: slot, in: size) {
+                        RoundedRectangle(cornerRadius: MahjongTheme.Radius.tile)
+                            .stroke(Color.yellow, lineWidth: MahjongTheme.Layout.dealerStrokeWidth)
+                            .shadow(color: Color.yellow.opacity(MahjongTheme.Opacity.dealerGlow), radius: MahjongTheme.Layout.dealerGlowRadius)
+                    }
+                    .transition(.opacity)
+                    .zIndex(5)
+                }
 
                 // Center box — square, rotates to face the dealer
                 if introPhase == .playing {
                     CenterBoxView(
-                        prevailingWind: session.prevailingWind,
-                        dealerRotationCount: session.dealerRotationCount,
-                        honba: session.honba,
-                        showHandRef: $showHandRef,
-                        showEndGameAlert: $showEndGameAlert,
-                        showHistory: $showHistory,
-                        showManualAdjust: $showManualAdjust,
-                        showFoulHand: $showFoulHand,
-                        showDrawOutAlert: $showDrawOutAlert,
-                        onHelpTap: showHelpTipWithAutoDismiss
+                        round: replay.round,
+                        canUndo: !record.hands.isEmpty,
+                        onHandReference: { activeSheet = .handReference },
+                        onHistory: { activeSheet = .history },
+                        onManualAdjust: { activeSheet = .adjust },
+                        onFalseWin: { activeSheet = .falseWin },
+                        onDrawOut: { confirmation = .drawOut },
+                        onUndo: { confirmation = .undo },
+                        onEndGame: { confirmation = .endGame },
+                        onHelp: showHelpTipWithAutoDismiss
                     )
                     .frame(width: boxSize, height: boxSize)
-                    .rotationEffect(.degrees(dealerRotation))
-                    .position(x: w / 2, y: h / 2)
+                    .rotationEffect(.degrees(-Double(replay.round.dealer.rawValue) * 90))
+                    .position(x: size.width / 2, y: size.height / 2)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
 
-                // Game Over overlay
-                if showGameOverCard {
-                    GameOverCard(session: session, isAutoEnd: gameOverIsAuto) {
-                        finalizeGame()
-                    }
+                if showGameOver {
+                    GameOverCard(
+                        record: record,
+                        replay: replay,
+                        isAutoEnd: replay.isOver,
+                        onDone: finish,
+                        onBack: {
+                            if replay.isOver {
+                                confirmation = .undo
+                            } else {
+                                endRequested = false
+                            }
+                        }
+                    )
                     .transition(.opacity.combined(with: .scale(scale: 0.95)))
                     .zIndex(20)
                 }
 
-                // Splash text overlay
                 if let text = splashText {
                     SplashLabel(text: text)
-                        .frame(maxWidth: w * 0.85)
-                        .position(x: w / 2, y: h / 2)
+                        .frame(maxWidth: size.width * 0.85)
+                        .position(x: size.width / 2, y: size.height / 2)
                         .transition(.opacity.combined(with: .scale(scale: 0.95)))
                         .zIndex(15)
                 }
@@ -132,24 +136,19 @@ struct GameBoardView: View {
                         withAnimation { showHelpTip = false }
                     }
                     .frame(maxWidth: MahjongTheme.Layout.tooltipMaxWidth)
-                    .position(x: w / 2, y: h - edgeHeight - 60)
+                    .position(x: size.width / 2, y: size.height - edgeHeight - 60)
                     .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .bottom)))
                     .zIndex(10)
                 }
             }
+            .animation(.default, value: showGameOver)
             .task {
                 // Single consolidated task — SwiftUI auto-cancels on view disappear
-                guard !session.introCompleted else {
-                    if !hasSeenHelpTip {
-                        hasSeenHelpTip = true
-                        withAnimation { showHelpTip = true }
-                        try? await Task.sleep(for: .seconds(MahjongTheme.Timing.helpAutoDismiss))
-                        withAnimation { showHelpTip = false }
-                    }
+                guard !game.introCompleted else {
+                    await showFirstTimeHelpTip()
                     return
                 }
-                introPhase = .shuffling
-                await runIntro(w: w, h: h)
+                await runIntro()
             }
         }
         .padding(.horizontal, 2)
@@ -159,107 +158,102 @@ struct GameBoardView: View {
             splashTask?.cancel()
             helpTask?.cancel()
         }
-        .sheet(item: $scoringForPlayer) { seatIndex in
-            ScoringSheetView(session: session, preselectWinnerSeatIndex: seatIndex)
-        }
-        .sheet(isPresented: $showManualAdjust) {
-            ManualAdjustView(session: session)
-        }
-        .sheet(isPresented: $showFoulHand) {
-            FoulHandView(session: session)
-        }
-        .alert("Draw Out?", isPresented: $showDrawOutAlert) {
-            Button("Confirm", role: .destructive) { applyDrawOut() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("No winner this round. Dealer stays and honba increments.")
-        }
-        .sheet(isPresented: $showHistory) {
-            HistoryView(session: session)
-        }
-        .sheet(isPresented: $showHandRef) {
-            HandReferenceView()
-        }
-        .alert("End Game?", isPresented: $showEndGameAlert) {
-            Button("End Game", role: .destructive) {
-                gameOverIsAuto = false
-                withAnimation { showGameOverCard = true }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This will end the current game. All scores are saved in history.")
-        }
-        .onChange(of: session.isPendingGameOver) { _, pending in
-            if pending {
-                gameOverIsAuto = true
-                withAnimation { showGameOverCard = true }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .scoring(let winner):
+                ScoringSheetView(record: record, initialWinner: winner, onRecord: recordHand)
+            case .adjust:
+                ManualAdjustView(record: record, onRecord: recordHand)
+            case .falseWin:
+                FoulHandView(record: record, onRecord: recordHand)
+            case .history:
+                HistoryView(record: record, onDelete: deleteHand)
+            case .handReference:
+                HandReferenceView()
             }
         }
-        .onChange(of: session.roundLabel) { _, _ in
-            guard introPhase == .playing, !session.isPendingGameOver else { return }
-            showSplash("\(session.prevailingWind.label) Round \(session.dealerRotationCount + 1)")
-        }
-    }
-
-    // MARK: - Game End
-
-    @MainActor
-    private func finalizeGame() {
-        let profileIDs = session.profileIDs  // [UUID?] indexed by seatIndex
-        let ranked = session.players.sorted { $0.points > $1.points }
-        do {
-            for (place, player) in ranked.enumerated() {
-                guard player.seatIndex < profileIDs.count,
-                      let pid = profileIDs[player.seatIndex] else { continue }
-                let descriptor = FetchDescriptor<UserProfile>(
-                    predicate: #Predicate { $0.id == pid }
-                )
-                if let profile = try context.fetch(descriptor).first {
-                    profile.gameResults.append(
-                        GameResultRecord(finalPoints: player.points, placement: place + 1)
-                    )
+        .alert(
+            confirmationTitle(replay),
+            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+            presenting: confirmation
+        ) { kind in
+            switch kind {
+            case .drawOut:
+                Button("Confirm", role: .destructive) {
+                    recordHand(.drawOut)
+                    showSplash("Draw Out")
+                }
+            case .endGame:
+                Button("End Game", role: .destructive) { endRequested = true }
+            case .undo:
+                Button("Undo", role: .destructive) {
+                    if let last = record.hands.last { deleteHand(last.id) }
                 }
             }
-            session.isActive = false
-            session.isPendingGameOver = false
-            try context.save()
-        } catch {
-            logger.error("Failed to save game results: \(error)")
-            session.isActive = false
-            session.isPendingGameOver = false
+            Button("Cancel", role: .cancel) {}
+        } message: { kind in
+            switch kind {
+            case .drawOut:
+                Text("No winner this round. Dealer stays and honba increments.")
+            case .endGame:
+                Text("This will end the current game and record everyone's results.")
+            case .undo:
+                Text("Scores, dealer and round go back to before this hand.")
+            }
+        }
+        .onChange(of: replay.round.label) { _, _ in
+            guard introPhase == .playing, !replay.isOver else { return }
+            showSplash(replay.round.title)
         }
     }
 
-    // MARK: - Draw Out
+    private func confirmationTitle(_ replay: GameReplay) -> String {
+        switch confirmation {
+        case .drawOut: "Draw Out?"
+        case .endGame: "End Game?"
+        case .undo:
+            if let last = replay.entries.last {
+                "Undo “\(last.summary(names: record.seats.map(\.name)))”?"
+            } else {
+                "Undo Last Hand?"
+            }
+        case nil: ""
+        }
+    }
 
-    private func applyDrawOut() {
-        let record = ScoreRecord(
-            prevailingWind: session.prevailingWind,
-            dealerSeatIndex: session.dealerSeatIndex,
-            honba: session.honba,
-            winType: .drawOut,
-            winnerSeatIndex: nil,
-            discarderSeatIndex: nil,
-            fan: 0,
-            deltas: [0, 0, 0, 0],
-            summary: ScoringEngine.summaryString(
-                winnerName: "",
-                winType: .drawOut,
-                fan: 0,
-                discarderName: nil,
-                winnerDelta: 0
-            )
-        )
-        session.applyDrawOut(record: record)
-        showSplash("Draw Out")
+    // MARK: - Actions
+
+    private func recordHand(_ hand: Hand) {
+        game.update { $0.record(hand) }
+    }
+
+    private func deleteHand(_ id: RecordedHand.ID) {
+        game.update { $0.removeHand(id: id) }
+    }
+
+    private func finish() {
+        game.endedAt = .now
+        do {
+            try context.save()
+        } catch {
+            logger.error("Failed to save finished game: \(error)")
+        }
     }
 
     // MARK: - Help tip
 
+    private func showFirstTimeHelpTip() async {
+        guard !hasSeenHelpTip else { return }
+        hasSeenHelpTip = true
+        withAnimation { showHelpTip = true }
+        try? await Task.sleep(for: .seconds(MahjongTheme.Timing.helpAutoDismiss))
+        withAnimation { showHelpTip = false }
+    }
+
     private func showHelpTipWithAutoDismiss() {
         helpTask?.cancel()
         withAnimation { showHelpTip = true }
-        helpTask = Task { @MainActor in
+        helpTask = Task {
             try? await Task.sleep(for: .seconds(MahjongTheme.Timing.helpAutoDismiss))
             guard !Task.isCancelled else { return }
             withAnimation { showHelpTip = false }
@@ -268,74 +262,48 @@ struct GameBoardView: View {
 
     // MARK: - Intro Animation
 
-    @MainActor
-    private func runIntro(w: CGFloat, h: CGFloat) async {
+    /// Plays the seat shuffle and dealer spin. Both results were already decided
+    /// when the game was created; the animation only reveals them.
+    private func runIntro() async {
+        introPhase = .shuffling
+
         // --- Phase 1: Shuffle (≈3 s) ---
         showSplash("Shuffling Players", autoDismissAfter: nil)
-        let finalOrder = (0..<4).shuffled()
-
         var delays: [Double] = []
         var t = 0.07
         while delays.reduce(0, +) < 2.6 {
             delays.append(t)
             t = min(t * 1.13, 0.55)
         }
-
         for delay in delays.dropLast() {
-            let intermediate = (0..<4).shuffled()
-            withAnimation(.easeInOut(duration: delay * 0.7)) {
-                displayOrder = intermediate
-            }
+            let intermediate = Seat.allCases.shuffled()
+            withAnimation(.easeInOut(duration: delay * 0.7)) { displayOrder = intermediate }
             try? await Task.sleep(for: .seconds(delay))
         }
-        withAnimation(.easeInOut(duration: 0.5)) { displayOrder = finalOrder }
+        withAnimation(.easeInOut(duration: 0.5)) { displayOrder = Seat.allCases }
         try? await Task.sleep(for: .seconds(0.7))
-
-        // Update seatIndex values on PlayerRecord objects to match final display arrangement.
-        // finalOrder[slot] = original seatIndex of player who should visually occupy slot.
-        let snapshot = session.players
-        for (slot, originalSeatIndex) in finalOrder.enumerated() {
-            if let player = snapshot.first(where: { $0.seatIndex == originalSeatIndex }) {
-                player.seatIndex = slot
-            }
-        }
-        displayOrder = [0, 1, 2, 3]
 
         // --- Phase 2: Dealer spin (≈3 s) ---
         showSplash("Selecting the Dealer", autoDismissAfter: nil)
         introPhase = .dealerSpin
-        let finalDealer = Int.random(in: 0..<4)
-
+        let dealer = record.firstDealer
         let fullSteps = 16
-        let extraSteps = (finalDealer - (fullSteps % 4) + 4) % 4
-        let totalSteps = fullSteps + extraSteps + 1
-
+        let totalSteps = fullSteps + dealer.rawValue + 1
         for step in 0..<totalSteps {
-            let slot = step % 4
-            let progress = Double(step) / Double(max(totalSteps - 1, 1))
+            let progress = Double(step) / Double(totalSteps - 1)
             let delay = 0.05 + progress * progress * 0.45
-            withAnimation(.easeInOut(duration: MahjongTheme.Timing.spinStep)) { highlightedSlot = slot }
+            withAnimation(.easeInOut(duration: MahjongTheme.Timing.spinStep)) {
+                highlightedSlot = Seat(rawValue: step % 4)
+            }
             try? await Task.sleep(for: .seconds(delay))
-        }
-
-        withAnimation {
-            highlightedSlot = finalDealer
-            session.dealerSeatIndex = finalDealer
         }
         try? await Task.sleep(for: .seconds(MahjongTheme.Timing.selectionPause))
 
         // Complete intro
-        session.introCompleted = true
+        game.introCompleted = true
         withAnimation { introPhase = .playing; highlightedSlot = nil }
         clearSplash()
-
-        // Show help tip after intro (first time only)
-        if !hasSeenHelpTip {
-            hasSeenHelpTip = true
-            withAnimation { showHelpTip = true }
-            try? await Task.sleep(for: .seconds(3.5))
-            withAnimation { showHelpTip = false }
-        }
+        await showFirstTimeHelpTip()
     }
 
     // MARK: - Splash helpers
@@ -357,225 +325,35 @@ struct GameBoardView: View {
         withAnimation(.easeIn(duration: 0.25)) { splashText = nil }
     }
 
-    // MARK: - Dealer highlight per slot
+    // MARK: - Layout
 
+    /// Sizes, rotates and positions `content` to fill a seat's slot on the board,
+    /// facing the player who sits there.
     @ViewBuilder
-    private func dealerHighlight(slot: Int, w: CGFloat, h: CGFloat, centerH: CGFloat) -> some View {
-        if highlightedSlot == slot {
-            let glow = Color.yellow
-            Group {
-                switch slot {
-                case 0: // bottom
-                    RoundedRectangle(cornerRadius: MahjongTheme.Radius.tile)
-                        .stroke(glow, lineWidth: MahjongTheme.Layout.dealerStrokeWidth)
-                        .shadow(color: glow.opacity(MahjongTheme.Opacity.dealerGlow), radius: MahjongTheme.Layout.dealerGlowRadius)
-                        .frame(width: w, height: edgeHeight - 10)
-                        .position(x: w / 2, y: h - edgeHeight / 2)
-                case 1: // right
-                    RoundedRectangle(cornerRadius: MahjongTheme.Radius.tile)
-                        .stroke(glow, lineWidth: MahjongTheme.Layout.dealerStrokeWidth)
-                        .shadow(color: glow.opacity(MahjongTheme.Opacity.dealerGlow), radius: MahjongTheme.Layout.dealerGlowRadius)
-                        .frame(width: centerH, height: sideWidth - 5)
-                        .rotationEffect(.degrees(-90))
-                        .frame(width: sideWidth, height: centerH)
-                        .position(x: w - sideWidth / 2, y: h / 2)
-                case 2: // top
-                    RoundedRectangle(cornerRadius: MahjongTheme.Radius.tile)
-                        .stroke(glow, lineWidth: MahjongTheme.Layout.dealerStrokeWidth)
-                        .shadow(color: glow.opacity(MahjongTheme.Opacity.dealerGlow), radius: MahjongTheme.Layout.dealerGlowRadius)
-                        .frame(width: w, height: edgeHeight - 10)
-                        .rotationEffect(.degrees(180))
-                        .position(x: w / 2, y: edgeHeight / 2)
-                case 3: // left
-                    RoundedRectangle(cornerRadius: MahjongTheme.Radius.tile)
-                        .stroke(glow, lineWidth: MahjongTheme.Layout.dealerStrokeWidth)
-                        .shadow(color: glow.opacity(MahjongTheme.Opacity.dealerGlow), radius: MahjongTheme.Layout.dealerGlowRadius)
-                        .frame(width: centerH, height: sideWidth - 5)
-                        .rotationEffect(.degrees(90))
-                        .frame(width: sideWidth, height: centerH)
-                        .position(x: sideWidth / 2, y: h / 2)
-                default:
-                    EmptyView()
-                }
-            }
-            .transition(.opacity)
-            .zIndex(5)
-        }
-    }
-
-    // MARK: - Tile
-
-    @ViewBuilder
-    private func tile(for seatIndex: Int) -> some View {
-        if let player = session.player(atSeat: seatIndex) {
-            PlayerTileView(
-                player: player,
-                seatWind: session.seatWind(forSeat: seatIndex),
-                isDealer: introPhase == .playing && session.dealerSeatIndex == seatIndex,
-                onTap: { if introPhase == .playing { scoringForPlayer = seatIndex } }
-            )
-        }
-    }
-}
-
-// MARK: - Center Box View
-
-private struct CenterBoxView: View {
-    let prevailingWind: Wind
-    let dealerRotationCount: Int
-    let honba: Int
-    @Binding var showHandRef: Bool
-    @Binding var showEndGameAlert: Bool
-    @Binding var showHistory: Bool
-    @Binding var showManualAdjust: Bool
-    @Binding var showFoulHand: Bool
-    @Binding var showDrawOutAlert: Bool
-    var onHelpTap: () -> Void
-
-    var body: some View {
-        VStack(spacing: 10) {
-            VStack(spacing: 3) {
-                Text(prevailingWind.character)
-                    .font(MahjongTheme.Font.windCharacter)
-                    .foregroundColor(MahjongTheme.primaryText)
-                Text("\(prevailingWind.label) Round \(dealerRotationCount + 1)")
-                    .font(.caption)
-                    .foregroundColor(MahjongTheme.secondaryText)
-                if honba > 0 {
-                    Text("本 \(honba)")
-                        .font(.caption.bold())
-                        .foregroundColor(.orange)
-                }
-            }
-
-            Rectangle()
-                .fill(Color.white.opacity(0.12))
-                .frame(height: 1)
-
-            Button {
-                showHandRef = true
-            } label: {
-                Label("Hand Reference", systemImage: "book.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(MahjongTheme.tableFelt)
-
-            Menu {
-                Button("End Game", role: .destructive) {
-                    showEndGameAlert = true
-                }
-                Divider()
-                Button {
-                    showHistory = true
-                } label: {
-                    Label("Score History", systemImage: "clock")
-                }
-                Button {
-                    showManualAdjust = true
-                } label: {
-                    Label("Manual Adjust", systemImage: "plusminus.circle")
-                }
-                Button {
-                    showFoulHand = true
-                } label: {
-                    Label("False Win", systemImage: "xmark.circle")
-                }
-                Button {
-                    showDrawOutAlert = true
-                } label: {
-                    Label("Draw Out", systemImage: "arrow.trianglehead.clockwise")
-                }
-            } label: {
-                Label("More", systemImage: "ellipsis.circle")
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .tint(.white)
-        }
-        .padding(12)
-        .background(MahjongTheme.centerCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: MahjongTheme.Radius.centerBox))
-        .overlay(alignment: .topTrailing) {
-            Button {
-                onHelpTap()
-            } label: {
-                Image(systemName: "questionmark.circle")
-                    .font(.caption)
-                    .foregroundColor(MahjongTheme.secondaryText)
-            }
-            .buttonStyle(.plain)
-            .padding(8)
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: MahjongTheme.Radius.centerBox)
-                .stroke(Color.white.opacity(MahjongTheme.Opacity.overlayStroke), lineWidth: 1)
-        )
-    }
-}
-
-// MARK: - Help Tooltip
-
-private struct HelpTooltip: View {
-    var onDismiss: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text("Press on the winner's player card to enter their points and progress to the next round!")
-                .font(.footnote)
-                .multilineTextAlignment(.center)
-                .foregroundColor(.primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
-
-            TooltipCaret()
-                .fill(.regularMaterial)
-                .frame(width: 14, height: 7)
-        }
-        .onTapGesture { onDismiss() }
-    }
-}
-
-private struct TooltipCaret: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { p in
-            p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-            p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-            p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-            p.closeSubpath()
-        }
-    }
-}
-
-// MARK: - Splash Label
-
-private struct SplashLabel: View {
-    let text: String
-    private let strokeWidth: CGFloat = 3
-
-    private var strokeOffsets: [(CGFloat, CGFloat)] {
-        let w = strokeWidth
-        return [(-w,-w),(0,-w),(w,-w),(-w,0),(w,0),(-w,w),(0,w),(w,w)]
-    }
-
-    var body: some View {
-        ZStack {
-            ForEach(strokeOffsets.indices, id: \.self) { i in
-                let (x, y) = strokeOffsets[i]
-                Text(text)
-                    .font(MahjongTheme.Font.splashHero)
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(.black)
-                    .offset(x: x, y: y)
-            }
-            Text(text)
-                .font(.system(size: 52, weight: .black))
-                .multilineTextAlignment(.center)
-                .foregroundColor(.white)
+    private func placed<Content: View>(at slot: Seat, in size: CGSize, @ViewBuilder content: () -> Content) -> some View {
+        let centerH = size.height - 2 * edgeHeight
+        switch slot {
+        case .bottom:
+            content()
+                .frame(width: size.width, height: edgeHeight - 10)
+                .position(x: size.width / 2, y: size.height - edgeHeight / 2)
+        case .right:
+            content()
+                .frame(width: centerH, height: sideWidth - 5)
+                .rotationEffect(.degrees(-90))
+                .frame(width: sideWidth, height: centerH)
+                .position(x: size.width - sideWidth / 2, y: size.height / 2)
+        case .top:
+            content()
+                .frame(width: size.width, height: edgeHeight - 10)
+                .rotationEffect(.degrees(180))
+                .position(x: size.width / 2, y: edgeHeight / 2)
+        case .left:
+            content()
+                .frame(width: centerH, height: sideWidth - 5)
+                .rotationEffect(.degrees(90))
+                .frame(width: sideWidth, height: centerH)
+                .position(x: sideWidth / 2, y: size.height / 2)
         }
     }
 }

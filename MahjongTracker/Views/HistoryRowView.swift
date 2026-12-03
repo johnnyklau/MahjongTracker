@@ -1,14 +1,10 @@
 import SwiftUI
 
 struct HistoryRowView: View {
-    let entry: ScoreRecord
-    let players: [PlayerRecord]
+    let entry: ReplayedHand
+    let seats: PerSeat<SeatAssignment>
 
     @State private var expanded = false
-
-    private var sortedPlayers: [PlayerRecord] {
-        players.sorted { $0.seatIndex < $1.seatIndex }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -17,13 +13,11 @@ struct HistoryRowView: View {
             } label: {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.summary)
+                        Text(entry.summary(names: seats.map(\.name)))
                             .font(.subheadline)
                             .foregroundColor(MahjongTheme.primaryText)
                             .multilineTextAlignment(.leading)
-                        Text("\(entry.prevailingWind.character)\(entry.dealerSeatIndex + 1)" +
-                             (entry.honba > 0 ? " · \(entry.honba)本" : "") +
-                             " · \(formattedTime(entry.timestamp))")
+                        Text("\(roundText) · \(entry.recorded.recordedAt, style: .time)")
                             .font(.caption)
                             .foregroundColor(MahjongTheme.secondaryText)
                     }
@@ -39,16 +33,13 @@ struct HistoryRowView: View {
             if expanded {
                 Divider()
                     .overlay(Color.white.opacity(0.15))
-                ForEach(sortedPlayers) { player in
-                    let delta = entry.deltas[player.seatIndex]
+                ForEach(Seat.allCases) { seat in
                     HStack {
-                        Text(player.name)
+                        Text(seats[seat].name)
                             .font(.caption)
                             .foregroundColor(MahjongTheme.primaryText)
                         Spacer()
-                        Text(delta == 0 ? "—" : (delta > 0 ? "+\(delta)" : "\(delta)"))
-                            .font(.caption.monospacedDigit())
-                            .foregroundColor(delta > 0 ? .green : delta < 0 ? .red : MahjongTheme.secondaryText)
+                        DeltaText(delta: entry.deltas[seat], font: .caption.monospacedDigit())
                     }
                 }
             }
@@ -56,9 +47,7 @@ struct HistoryRowView: View {
         .padding(.vertical, 2)
     }
 
-    private func formattedTime(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.timeStyle = .short
-        return f.string(from: date)
+    private var roundText: String {
+        entry.round.honba > 0 ? "\(entry.round.label) · \(entry.round.honba)本" : entry.round.label
     }
 }

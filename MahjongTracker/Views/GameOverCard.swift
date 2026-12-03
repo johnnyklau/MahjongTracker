@@ -1,21 +1,13 @@
 import SwiftUI
 
 struct GameOverCard: View {
-    let session: GameSession
+    let record: GameRecord
+    let replay: GameReplay
+    /// True when the North round finished. False when a player chose End Game.
     let isAutoEnd: Bool
     let onDone: () -> Void
-
-    private var rankedPlayers: [PlayerRecord] {
-        session.players.sorted { $0.points > $1.points }
-    }
-
-    private var biggestWin: ScoreRecord? {
-        session.history
-            .filter { $0.winType != .manual }
-            .max { a, b in
-                (a.deltas.map(abs).max() ?? 0) < (b.deltas.map(abs).max() ?? 0)
-            }
-    }
+    /// Undo the last hand (automatic end) or go back to the game (chosen end).
+    let onBack: () -> Void
 
     private let placeLabels = ["🥇", "🥈", "🥉", "4️⃣"]
 
@@ -42,9 +34,10 @@ struct GameOverCard: View {
 
                 // Rankings
                 VStack(spacing: 12) {
-                    ForEach(Array(rankedPlayers.enumerated()), id: \.element.id) { place, player in
+                    ForEach(replay.standings, id: \.seat) { standing in
+                        let player = record.seats[standing.seat]
                         HStack(spacing: 10) {
-                            Text(placeLabels[place])
+                            Text(placeLabels[standing.place - 1])
                                 .font(.title3)
 
                             Text("\(player.emoji) \(player.name)")
@@ -55,14 +48,13 @@ struct GameOverCard: View {
                             Spacer()
 
                             VStack(alignment: .trailing, spacing: 2) {
-                                Text("\(player.points)")
+                                Text("\(standing.points)")
                                     .font(.body.monospacedDigit())
                                     .foregroundColor(MahjongTheme.primaryText)
-
-                                let delta = player.points - session.startingPoints
-                                Text(delta >= 0 ? "+\(delta)" : "\(delta)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundColor(delta >= 0 ? .green : .red)
+                                DeltaText(
+                                    delta: standing.points - record.rules.startingPoints,
+                                    font: .caption.monospacedDigit()
+                                )
                             }
                         }
                     }
@@ -71,7 +63,7 @@ struct GameOverCard: View {
                 .padding(.vertical, 16)
 
                 // Biggest Win
-                if let win = biggestWin {
+                if let win = replay.biggestWin {
                     Divider()
                         .background(Color.white.opacity(MahjongTheme.Opacity.cardDivider))
 
@@ -80,7 +72,7 @@ struct GameOverCard: View {
                             .font(.caption.weight(.semibold))
                             .foregroundColor(MahjongTheme.dealerText)
 
-                        Text(win.summary)
+                        Text(win.summary(names: record.seats.map(\.name)))
                             .font(.subheadline)
                             .foregroundColor(MahjongTheme.primaryText)
                             .multilineTextAlignment(.center)
@@ -92,14 +84,19 @@ struct GameOverCard: View {
                 Divider()
                     .background(Color.white.opacity(MahjongTheme.Opacity.cardDivider))
 
-                // Done button
-                Button(action: onDone) {
-                    Text("Done")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
+                VStack(spacing: 8) {
+                    Button(action: onDone) {
+                        Text("Done")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(MahjongTheme.tableFelt)
+
+                    Button(isAutoEnd ? "Undo Last Hand" : "Keep Playing", action: onBack)
+                        .font(.subheadline)
+                        .foregroundColor(MahjongTheme.secondaryText)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MahjongTheme.tableFelt)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
