@@ -1,6 +1,6 @@
 import Foundation
 
-enum ScoringEngine {
+nonisolated enum ScoringEngine {
 
     // Fan-to-points table from HK Mahjong scoring guide.
     // Doubles up to 4 fan, then every 2 fan doubles from that point.

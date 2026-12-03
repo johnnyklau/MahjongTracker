@@ -1,6 +1,6 @@
 import Foundation
 
-enum Wind: Int, Codable, CaseIterable, Identifiable {
+nonisolated enum Wind: Int, Codable, CaseIterable, Identifiable {
     case east  = 0
     case south = 1
     case west  = 2
